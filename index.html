@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Mini Pokémon Clone</title>
+  <style>
+    body { background: #1a1a1a; color: white; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    canvas { border: 4px solid #fff; background: #78c850; image-rendering: pixelated; }
+    #ui { width: 480px; background: #222; border: 4px solid #fff; border-top: none; padding: 12px; box-sizing: border-box; min-height: 90px; }
+    button { background: #fff; border: 2px solid #000; padding: 6px 12px; font-family: monospace; font-weight: bold; cursor: pointer; margin-right: 8px; }
+    button:hover { background: #ffcc00; }
+  </style>
+</head>
+<body>
+
+<canvas id="game" width="480" height="320"></canvas>
+<div id="ui">Use <b>Arrow Keys</b> or <b>WASD</b> to walk in tall grass.</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+
+const TILE = 32;
+// 0 = Grass, 1 = Wall/Tree, 2 = Tall Grass (Wild Encounters)
+const map = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,2,2,2,2,0,0,0,0,1],
+  [1,0,0,0,0,0,2,2,2,2,0,0,0,0,1],
+  [1,0,0,1,1,0,0,0,0,0,0,1,0,0,1],
+  [1,0,0,1,1,0,0,0,0,0,0,1,0,0,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
+  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
+  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+];
+
+let player = { x: 2, y: 2, hp: 30, maxHp: 30 };
+let enemy = null;
+
+function drawOverworld() {
+  for (let r = 0; r < map.length; r++) {
+    for (let c = 0; c < map[r].length; c++) {
+      if (map[r][c] === 1) ctx.fillStyle = '#2d5a27';      // Tree
+      else if (map[r][c] === 2) ctx.fillStyle = '#4e9a06'; // Tall Grass
+      else ctx.fillStyle = '#8ae234';                      // Path
+      ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    }
+  }
+  // Draw Player
+  ctx.fillStyle = '#ef2929';
+  ctx.fillRect(player.x * TILE + 4, player.y * TILE + 4, TILE - 8, TILE - 8);
+}
+
+function drawBattle() {
+  ctx.fillStyle = '#f8f8f8';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Enemy Sprite Box
+  ctx.fillStyle = '#75507b';
+  ctx.fillRect(320, 40, 80, 80);
+  ctx.fillStyle = '#000';
+  ctx.fillText(`${enemy.name} HP: ${enemy.hp}/${enemy.maxHp}`, 280, 30);
+  // Player Sprite Box
+  ctx.fillStyle = '#ef2929';
+  ctx.fillRect(60, 180, 90, 90);
+  ctx.fillText(`Pikachu HP: ${player.hp}/${player.maxHp}`, 60, 170);
+}
+
+function startBattle() {
+  const wildList = [
+    { name: 'Rattata', hp: 18, maxHp: 18 },
+    { name: 'Pidgey', hp: 20, maxHp: 20 },
+    { name: 'Bulbasaur', hp: 25, maxHp: 25 }
+  ];
+  enemy = { ...wildList[Math.floor(Math.random() * wildList.length)] };
+  updateBattleUI(`A wild ${enemy.name} appeared!`);
+}
+
+function updateBattleUI(msg) {
+  ui.innerHTML = `<div style="margin-bottom:8px">${msg}</div>
+    <button onclick="attack()">Tackle</button>
+    <button onclick="catchMon()">Pokéball</button>
+    <button onclick="runAway()">Run</button>`;
+}
+
+window.attack = function() {
+  enemy.hp = Math.max(0, enemy.hp - 8);
+  if (enemy.hp === 0) {
+    ui.innerHTML = `Wild ${enemy.name} fainted! Walk to continue.`;
+    enemy = null;
+    return;
+  }
+  player.hp = Math.max(0, player.hp - 4);
+  if (player.hp === 0) {
+    player.hp = player.maxHp;
+    enemy = null;
+    ui.innerHTML = `You blacked out and healed! Walk to continue.`;
+    return;
+  }
+  updateBattleUI(`You dealt 8 dmg! ${enemy.name} hit back for 4 dmg!`);
+};
+
+window.catchMon = function() {
+  if (Math.random() > 0.4) {
+    ui.innerHTML = `Gotcha! ${enemy.name} was caught!`;
+    enemy = null;
+  } else {
+    updateBattleUI(`Oh no! ${enemy.name} broke free!`);
+  }
+};
+
+window.runAway = function() {
+  enemy = null;
+  ui.innerHTML = `Got away safely!`;
+};
+
+window.addEventListener('keydown', (e) => {
+  if (enemy) return;
+  let nx = player.x, ny = player.y;
+  if (e.key === 'ArrowUp' || e.key === 'w') ny--;
+  if (e.key === 'ArrowDown' || e.key === 's') ny++;
+  if (e.key === 'ArrowLeft' || e.key === 'a') nx--;
+  if (e.key === 'ArrowRight' || e.key === 'd') nx++;
+
+  if (map[ny] && map[ny][nx] !== 1) {
+    player.x = nx;
+    player.y = ny;
+    if (map[ny][nx] === 2 && Math.random() < 0.25) startBattle();
+  }
+});
+
+function loop() {
+  if (enemy) drawBattle();
+  else drawOverworld();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
