@@ -1,141 +1,530 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mini Pokémon Clone</title>
   <style>
-    body { background: #1a1a1a; color: white; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-    canvas { border: 4px solid #fff; background: #78c850; image-rendering: pixelated; }
-    #ui { width: 480px; background: #222; border: 4px solid #fff; border-top: none; padding: 12px; box-sizing: border-box; min-height: 90px; }
-    button { background: #fff; border: 2px solid #000; padding: 6px 12px; font-family: monospace; font-weight: bold; cursor: pointer; margin-right: 8px; }
-    button:hover { background: #ffcc00; }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      background: #141619;
+      color: #f8f9fa;
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+    }
+    .game-shell {
+      border: 4px solid #ffffff;
+      border-radius: 6px;
+      background: #22252a;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+      overflow: hidden;
+      width: 488px;
+      max-width: 100%;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #78c850;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #ui {
+      background: #1e2124;
+      border-top: 4px solid #ffffff;
+      padding: 14px;
+      min-height: 105px;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    .btn-row {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      background: #ffffff;
+      color: #111;
+      border: 2px solid #000;
+      border-radius: 4px;
+      padding: 6px 12px;
+      font-family: inherit;
+      font-weight: bold;
+      font-size: 14px;
+      cursor: pointer;
+      transition: transform 0.05s, background 0.1s;
+    }
+    button:hover { background: #ffcb05; }
+    button:active { transform: translateY(2px); }
+    .controls-hint {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #adb5bd;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
 
-<canvas id="game" width="480" height="320"></canvas>
-<div id="ui">Use <b>Arrow Keys</b> or <b>WASD</b> to walk in tall grass.</div>
+<div class="game-shell">
+  <canvas id="game" width="480" height="320"></canvas>
+  <div id="ui">Use <b>Arrow Keys</b> or <b>WASD</b> to explore the tall grass!</div>
+</div>
+<div class="controls-hint">Walk in dark grass for wild encounters • Watch Pokémon emote bubbles in battle!</div>
 
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const ui = document.getElementById('ui');
 
+// Keep pixel art crisp and never blurry/chopped
+ctx.imageSmoothingEnabled = false;
+
 const TILE = 32;
-// 0 = Grass, 1 = Wall/Tree, 2 = Tall Grass (Wild Encounters)
-const map = [
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-  [1,0,0,0,0,0,2,2,2,2,0,0,0,0,1],
-  [1,0,0,0,0,0,2,2,2,2,0,0,0,0,1],
-  [1,0,0,1,1,0,0,0,0,0,0,1,0,0,1],
-  [1,0,0,1,1,0,0,0,0,0,0,1,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
-  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
-  [1,2,2,2,0,0,0,0,0,0,2,2,2,2,1],
+// 0 = Path Grass, 1 = Tree, 2 = Tall Grass, 3 = Flowers
+const map = [,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
   [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
 ];
 
-let player = { x: 2, y: 2, hp: 30, maxHp: 30 };
+let player = { x: 2, y: 2, dir: 'down', step: 0, hp: 35, maxHp: 35, emote: null, emoteTimer: 0, shake: 0 };
 let enemy = null;
+let tick = 0;
+
+// Helper to draw crisp 16x16 pixel grids scaled cleanly to any size
+function drawPixelMatrix(matrix, palette, x, y, pixelSize) {
+  for (let r = 0; r < matrix.length; r++) {
+    for (let c = 0; c < matrix[r].length; c++) {
+      const key = matrix[r][c];
+      if (key !== '.' && palette[key]) {
+        ctx.fillStyle = palette[key];
+        ctx.fillRect(
+          Math.round(x + c * pixelSize),
+          Math.round(y + r * pixelSize),
+          pixelSize,
+          pixelSize
+        );
+      }
+    }
+  }
+}
+
+// Crisp 16x16 Sprites
+const SPRITES = {
+  trainerDown: [
+    "....RRRRRR......",
+    "...RRRRRRRR.....",
+    "...RRWWWWWR.....",
+    "...SSSSSSSS.....",
+    "...SKSKSSSS.....",
+    "...SSSSSSSS.....",
+    "....BBBBBB......",
+    "..BBBBBBBBBB....",
+    "..SSBBBBBBSS....",
+    "..SSBBBBBBSS....",
+    "....DDDDDD......",
+    "....DD..DD......",
+    "....DD..DD......",
+    "...KK....KK.....",
+    "................",
+    "................"
+  ],
+  pikachu: [
+    "..K..........K..",
+    ".KYK........KYK.",
+    ".KYYK......KYYK.",
+    "..KYYKKKKKKYYK..",
+    "...KYYYYYYYYK...",
+    "..KYYYYYYYYYYK..",
+    "..KYYKYYYYKYYK..",
+    "..KYYYYKKYYYYK..",
+    "..KRYYYYYYYYRK..",
+    "...KYYYYYYYYK...",
+    "..KYYYYYYYYYYK..",
+    ".KYYYYYYYYYYYYK.",
+    ".KYYYYYYYYYYYYK.",
+    "..KYYKYYYYKYYK..",
+    "...KK......KK...",
+    "................"
+  ],
+  rattata: [
+    "....KKKK........",
+    "...KPPPPK..KK...",
+    "..KPPPPPPKKPPK..",
+    ".KPPWPPPPPPPPK..",
+    "KPPPPKPPPPPPPK..",
+    "KPPPPPPPPPPPPK..",
+    ".KKPPPPPPPPPPK..",
+    "...KPPPPPPPPK...",
+    "..KWWWWWWPPPK...",
+    "..KPPPPPPPPK....",
+    "...KK....KK.....",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................"
+  ],
+  pidgey: [
+    ".....KKKKK......",
+    "....KYYYYYK.....",
+    "...KBBBBBBBK....",
+    "..KBBKBBBBBBK...",
+    ".KYYYBBBBBBBBK..",
+    "..KKBBBBBBBBBK..",
+    "...KBBBBBBBBK...",
+    "...KYYYYYYYYK...",
+    "....KYYYYYYK....",
+    ".....KYYYYK.....",
+    "....KY....KY....",
+    "...KK......KK...",
+    "................",
+    "................",
+    "................",
+    "................"
+  ],
+  bulbasaur: [
+    ".....GGGGGG.....",
+    "....GLLLLLLG....",
+    "...GLLLLLLLLG...",
+    "..KKKKKKKKKKKK..",
+    ".KTTTTTTTTTTTTK.",
+    "KTTKTTTTTTTTKTTK",
+    "KTTTTTTTTTTTTTTK",
+    "KTTTTKKKKKKTTTTK",
+    ".KTTTTTTTTTTTTK.",
+    "..KTTK....KTTK..",
+    "..KKK......KKK..",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................"
+  ],
+  charmander: [
+    ".....OOOOOO.....",
+    "....OOOOOOOO....",
+    "...OOKOOOOOOK...",
+    "...OOOOOOOOOO...",
+    "....OOOOOOOO....",
+    "...OOYYYYYYOO...",
+    "..OOOYYYYYYOOO..",
+    "..OOOYYYYYYOOO..",
+    "...OOOOOOOOOO.R.",
+    "....OO....OO.OYO",
+    "...KK......KK.R.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................"
+  ]
+};
+
+const PALETTE = {
+  K: '#181818', // Outline
+  R: '#e63946', // Red
+  W: '#ffffff', // White
+  S: '#ffcdb2', // Skin
+  B: '#3a86ff', // Blue
+  D: '#2b2d42', // Dark Pants
+  Y: '#ffbe0b', // Yellow
+  P: '#9b5de5', // Purple
+  G: '#2b9348', // Dark Green
+  L: '#80b918', // Light Green
+  T: '#48cae4', // Teal
+  O: '#fb8500'  // Orange
+};
+
+// Emote bubble renderer
+function drawEmoteBubble(emote, x, y) {
+  if (!emote) return;
+  const bob = Math.sin(tick * 0.15) * 3;
+  const bx = Math.round(x);
+  const by = Math.round(y + bob);
+
+  // Bubble box
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(bx, by, 30, 26);
+  ctx.strokeStyle = '#181818';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, 30, 26);
+
+  // Bubble tail
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(bx + 10, by + 26, 6, 4);
+  ctx.fillStyle = '#181818';
+  ctx.fillRect(bx + 8, by + 26, 2, 4);
+  ctx.fillRect(bx + 16, by + 26, 2, 4);
+
+  // Emote symbol
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'center';
+  if (emote === '!') {
+    ctx.fillStyle = '#e63946';
+    ctx.fillText('!', bx + 15, by + 19);
+  } else if (emote === 'heart') {
+    ctx.fillStyle = '#ff006e';
+    ctx.fillText('♥', bx + 15, by + 19);
+  } else if (emote === 'anger') {
+    ctx.fillStyle = '#d90429';
+    ctx.fillText('💢', bx + 15, by + 19);
+  } else if (emote === 'sweat') {
+    ctx.fillStyle = '#0096c7';
+    ctx.fillText('💦', bx + 15, by + 19);
+  } else if (emote === 'happy') {
+    ctx.fillStyle = '#fb8500';
+    ctx.fillText('♪', bx + 15, by + 19);
+  } else if (emote === 'dizzy') {
+    ctx.fillStyle = '#6c757d';
+    ctx.fillText('💫', bx + 15, by + 19);
+  }
+  ctx.textAlign = 'left';
+}
+
+function triggerEmote(target, type, frames = 75) {
+  target.emote = type;
+  target.emoteTimer = frames;
+}
+
+function drawTree(px, py) {
+  // Base grass
+  ctx.fillStyle = '#8ce99a';
+  ctx.fillRect(px, py, TILE, TILE);
+  // Trunk
+  ctx.fillStyle = '#7f4f24';
+  ctx.fillRect(px + 12, py + 20, 8, 10);
+  // Layered canopy (never clipped)
+  ctx.fillStyle = '#2b9348';
+  ctx.fillRect(px + 4, py + 6, 24, 16);
+  ctx.fillRect(px + 8, py + 2, 16, 22);
+  ctx.fillStyle = '#55a630';
+  ctx.fillRect(px + 6, py + 6, 20, 10);
+  ctx.fillStyle = '#80b918';
+  ctx.fillRect(px + 10, py + 4, 12, 6);
+}
+
+function drawTallGrass(px, py) {
+  ctx.fillStyle = '#8ce99a';
+  ctx.fillRect(px, py, TILE, TILE);
+  const sway = Math.round(Math.sin(tick * 0.08 + px) * 1.5);
+  ctx.fillStyle = '#2b9348';
+  for (let i = 4; i < 28; i += 6) {
+    ctx.fillRect(px + i + sway, py + 8, 3, 18);
+    ctx.fillStyle = '#55a630';
+    ctx.fillRect(px + i + 1 + sway, py + 12, 2, 14);
+    ctx.fillStyle = '#2b9348';
+  }
+}
+
+function drawFlowers(px, py) {
+  ctx.fillStyle = '#8ce99a';
+  ctx.fillRect(px, py, TILE, TILE);
+  const pulse = Math.floor(tick / 25) % 2 === 0;
+  ctx.fillStyle = pulse ? '#ffbe0b' : '#ff006e';
+  ctx.fillRect(px + 8, py + 10, 4, 4);
+  ctx.fillRect(px + 20, py + 18, 4, 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px + 9, py + 11, 2, 2);
+  ctx.fillRect(px + 21, py + 19, 2, 2);
+}
 
 function drawOverworld() {
   for (let r = 0; r < map.length; r++) {
     for (let c = 0; c < map[r].length; c++) {
-      if (map[r][c] === 1) ctx.fillStyle = '#2d5a27';      // Tree
-      else if (map[r][c] === 2) ctx.fillStyle = '#4e9a06'; // Tall Grass
-      else ctx.fillStyle = '#8ae234';                      // Path
-      ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+      const px = c * TILE;
+      const py = r * TILE;
+      const tile = map[r][c];
+      if (tile === 1) drawTree(px, py);
+      else if (tile === 2) drawTallGrass(px, py);
+      else if (tile === 3) drawFlowers(px, py);
+      else {
+        ctx.fillStyle = '#8ce99a';
+        ctx.fillRect(px, py, TILE, TILE);
+      }
     }
   }
-  // Draw Player
-  ctx.fillStyle = '#ef2929';
-  ctx.fillRect(player.x * TILE + 4, player.y * TILE + 4, TILE - 8, TILE - 8);
+
+  // Draw Trainer Sprite centered cleanly in tile
+  const bobY = player.step % 2 === 1 ? -2 : 0;
+  drawPixelMatrix(SPRITES.trainerDown, PALETTE, player.x * TILE, player.y * TILE + bobY, 2);
+
+  if (player.emoteTimer > 0) {
+    drawEmoteBubble(player.emote, player.x * TILE + 1, player.y * TILE - 28);
+  }
 }
 
+function drawHpBar(label, hp, maxHp, x, y) {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y, 175, 46);
+  ctx.strokeStyle = '#181818';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x, y, 175, 46);
+
+  ctx.fillStyle = '#181818';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText(label, x + 10, y + 18);
+
+  // Bar background
+  ctx.fillStyle = '#dee2e6';
+  ctx.fillRect(x + 10, y + 26, 155, 10);
+
+  // Health fill
+const ratio = Math.max(0, hp / maxHp);
+ctx.fillStyle = ratio > 0.5 ? '#2b9348' : ratio > 0.2 ? '#ffbe0b' : '#e63946';
+ctx.fillRect(x + 10, y + 26, Math.round(155 * ratio), 10);
+ctx.strokeRect(x + 10, y + 26, 155, 10);
+}
 function drawBattle() {
-  ctx.fillStyle = '#f8f8f8';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // Enemy Sprite Box
-  ctx.fillStyle = '#75507b';
-  ctx.fillRect(320, 40, 80, 80);
-  ctx.fillStyle = '#000';
-  ctx.fillText(`${enemy.name} HP: ${enemy.hp}/${enemy.maxHp}`, 280, 30);
-  // Player Sprite Box
-  ctx.fillStyle = '#ef2929';
-  ctx.fillRect(60, 180, 90, 90);
-  ctx.fillText(`Pikachu HP: ${player.hp}/${player.maxHp}`, 60, 170);
+// Sky & Ground backdrop
+ctx.fillStyle = '#caf0f8';
+ctx.fillRect(0, 0, canvas.width, 200);
+ctx.fillStyle = '#95d5b2';
+ctx.fillRect(0, 200, canvas.width, 120);
+// Battle platforms
+ctx.fillStyle = '#52b788';
+ctx.beginPath();
+ctx.ellipse(360, 145, 70, 22, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.beginPath();
+ctx.ellipse(120, 275, 80, 25, 0, 0, Math.PI * 2);
+ctx.fill();
+// Idle bounce + damage shake
+const enemyIdle = Math.sin(tick * 0.1) * 3;
+const enemyShakeX = enemy.shake > 0 ? (enemy.shake % 2 === 0 ? -5 : 5) : 0;
+const playerIdle = Math.sin(tick * 0.1 + 1.5) * 3;
+const playerShakeX = player.shake > 0 ? (player.shake % 2 === 0 ? -5 : 5) : 0;
+// Draw Wild Pokémon (6x pixel scale = 96x96 crisp sprite)
+drawPixelMatrix(SPRITES[enemy.sprite], PALETTE, 312 + enemyShakeX, 55 + enemyIdle, 6);
+drawHpBar(${enemy.name} Lv.${enemy.lv}, enemy.hp, enemy.maxHp, 35, 25);
+if (enemy.emoteTimer > 0) {
+drawEmoteBubble(enemy.emote, 405, 45);
 }
-
+// Draw Player's Pikachu (6x pixel scale = 96x96 crisp sprite)
+drawPixelMatrix(SPRITES.pikachu, PALETTE, 72 + playerShakeX, 180 + playerIdle, 6);
+drawHpBar(PIKACHU Lv.7, player.hp, player.maxHp, 270, 230);
+if (player.emoteTimer > 0) {
+drawEmoteBubble(player.emote, 165, 175);
+}
+}
 function startBattle() {
-  const wildList = [
-    { name: 'Rattata', hp: 18, maxHp: 18 },
-    { name: 'Pidgey', hp: 20, maxHp: 20 },
-    { name: 'Bulbasaur', hp: 25, maxHp: 25 }
-  ];
-  enemy = { ...wildList[Math.floor(Math.random() * wildList.length)] };
-  updateBattleUI(`A wild ${enemy.name} appeared!`);
+const wildList = [
+{ name: 'RATTATA', sprite: 'rattata', lv: 4, hp: 20, maxHp: 20 },
+{ name: 'PIDGEY', sprite: 'pidgey', lv: 5, hp: 22, maxHp: 22 },
+{ name: 'BULBASAUR', sprite: 'bulbasaur', lv: 6, hp: 28, maxHp: 28 },
+{ name: 'CHARMANDER', sprite: 'charmander', lv: 6, hp: 26, maxHp: 26 }
+];
+enemy = { ...wildList[Math.floor(Math.random() * wildList.length)], emote: null, emoteTimer: 0, shake: 0 };
+triggerEmote(enemy, '!', 80);
+triggerEmote(player, 'happy', 80);
+updateBattleUI(A wild <b>${enemy.name}</b> jumped out of the tall grass!);
 }
-
 function updateBattleUI(msg) {
-  ui.innerHTML = `<div style="margin-bottom:8px">${msg}</div>
-    <button onclick="attack()">Tackle</button>
-    <button onclick="catchMon()">Pokéball</button>
-    <button onclick="runAway()">Run</button>`;
+ui.innerHTML = <div>${msg}</div> <div class="btn-row"> <button onclick="attack('Thunder Shock', 10)">⚡ Thunder Shock</button> <button onclick="attack('Quick Attack', 7)">💨 Quick Attack</button> <button onclick="catchMon()">🔴 Pokéball</button> <button onclick="healPlayer()">🧪 Potion</button> <button onclick="runAway()">🏃 Run</button> </div>;
 }
-
-window.attack = function() {
-  enemy.hp = Math.max(0, enemy.hp - 8);
-  if (enemy.hp === 0) {
-    ui.innerHTML = `Wild ${enemy.name} fainted! Walk to continue.`;
-    enemy = null;
-    return;
-  }
-  player.hp = Math.max(0, player.hp - 4);
-  if (player.hp === 0) {
-    player.hp = player.maxHp;
-    enemy = null;
-    ui.innerHTML = `You blacked out and healed! Walk to continue.`;
-    return;
-  }
-  updateBattleUI(`You dealt 8 dmg! ${enemy.name} hit back for 4 dmg!`);
+window.attack = function(moveName, dmg) {
+if (!enemy) return;
+enemy.hp = Math.max(0, enemy.hp - dmg);
+enemy.shake = 12;
+triggerEmote(player, 'happy', 65);
+triggerEmote(enemy, 'anger', 65);
+if (enemy.hp === 0) {
+triggerEmote(enemy, 'dizzy', 90);
+ui.innerHTML = Pikachu used <b>${moveName}</b>! Wild <b>${enemy.name}</b> fainted! Walk to continue.;
+setTimeout(() => { enemy = null; }, 900);
+return;
+}
+const enemyDmg = Math.floor(Math.random() * 5) + 3;
+player.hp = Math.max(0, player.hp - enemyDmg);
+player.shake = 12;
+if (player.hp === 0) {
+triggerEmote(player, 'dizzy', 90);
+ui.innerHTML = Pikachu fainted! Rushed back to heal...;
+setTimeout(() => {
+player.hp = player.maxHp;
+enemy = null;
+triggerEmote(player, 'heart', 80);
+ui.innerHTML = Pikachu is fully healed! Walk in tall grass to battle again.;
+}, 900);
+return;
+}
+updateBattleUI(Pikachu used <b>${moveName}</b> (-${dmg} HP)! ${enemy.name} struck back (-${enemyDmg} HP)!);
 };
-
+window.healPlayer = function() {
+if (!enemy) return;
+player.hp = Math.min(player.maxHp, player.hp + 15);
+triggerEmote(player, 'heart', 75);
+updateBattleUI(Used a Potion! Pikachu restored 15 HP and feels loved!);
+};
 window.catchMon = function() {
-  if (Math.random() > 0.4) {
-    ui.innerHTML = `Gotcha! ${enemy.name} was caught!`;
-    enemy = null;
-  } else {
-    updateBattleUI(`Oh no! ${enemy.name} broke free!`);
-  }
+if (!enemy) return;
+const catchRate = enemy.hp <= enemy.maxHp / 2 ? 0.7 : 0.35;
+if (Math.random() < catchRate) {
+triggerEmote(enemy, 'heart', 90);
+triggerEmote(player, 'heart', 90);
+ui.innerHTML = Gotcha! <b>${enemy.name}</b> was caught! Walk to continue.;
+setTimeout(() => { enemy = null; }, 900);
+} else {
+triggerEmote(enemy, 'sweat', 70);
+triggerEmote(player, 'sweat', 70);
+updateBattleUI(Oh no! <b>${enemy.name}</b> broke free!);
+}
 };
-
 window.runAway = function() {
-  enemy = null;
-  ui.innerHTML = `Got away safely!`;
+triggerEmote(player, 'sweat', 60);
+enemy = null;
+ui.innerHTML = Got away safely! Use <b>Arrow Keys</b> or <b>WASD</b> to walk.;
 };
-
 window.addEventListener('keydown', (e) => {
-  if (enemy) return;
-  let nx = player.x, ny = player.y;
-  if (e.key === 'ArrowUp' || e.key === 'w') ny--;
-  if (e.key === 'ArrowDown' || e.key === 's') ny++;
-  if (e.key === 'ArrowLeft' || e.key === 'a') nx--;
-  if (e.key === 'ArrowRight' || e.key === 'd') nx++;
-
-  if (map[ny] && map[ny][nx] !== 1) {
-    player.x = nx;
-    player.y = ny;
-    if (map[ny][nx] === 2 && Math.random() < 0.25) startBattle();
-  }
+if (enemy) return;
+let nx = player.x, ny = player.y;
+if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') ny--;
+else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') ny++;
+else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') nx--;
+else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') nx++;
+else return;
+e.preventDefault();
+if (map[ny] && map[ny][nx] !== 1) {
+player.x = nx;
+player.y = ny;
+player.step++;
+if (map[ny][nx] === 2 && Math.random() < 0.25) {
+triggerEmote(player, '!', 50);
+startBattle();
+}
+}
 });
-
 function loop() {
-  if (enemy) drawBattle();
-  else drawOverworld();
-  requestAnimationFrame(loop);
+tick++;
+if (player.emoteTimer > 0) player.emoteTimer--;
+if (player.shake > 0) player.shake--;
+if (enemy) {
+if (enemy.emoteTimer > 0) enemy.emoteTimer--;
+if (enemy.shake > 0) enemy.shake--;
+drawBattle();
+} else {
+drawOverworld();
+}
+requestAnimationFrame(loop);
 }
 loop();
+
+
 </script>
 </body>
 </html>
